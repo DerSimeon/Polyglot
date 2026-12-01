@@ -38,7 +38,7 @@ import lol.simeon.polyglot.guard.CommandGuard
  * [handler] and [arguments]), or both (a group with a default handler). Children are keyed by
  * lower-cased name and by every alias.
  */
-public class CommandNode<S>(
+public class CommandNode<S> @JvmOverloads constructor(
     public val name: String,
     public val aliases: List<String>,
     public val description: String,
@@ -47,6 +47,10 @@ public class CommandNode<S>(
     public val handler: CommandHandler<S>?,
     children: Map<String, CommandNode<S>>,
     public val guards: List<CommandGuard<S>> = emptyList(),
+    /** Explicit usage line (without leading slash); empty to generate one, see [CommandUsage]. */
+    public val usage: String = "",
+    /** Whether input left over after the last argument is rejected (see `TooManyArgumentsException`). */
+    public val strict: Boolean = true,
 ) {
     public val children: Map<String, CommandNode<S>> = children
 

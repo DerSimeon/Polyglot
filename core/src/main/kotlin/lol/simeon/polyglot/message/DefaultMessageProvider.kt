@@ -32,9 +32,26 @@
 package lol.simeon.polyglot.message
 
 import lol.simeon.polyglot.exception.PolyglotException
+import java.util.Locale
+import java.util.ResourceBundle
 
-/** Falls back to each exception's own message. Platforms may substitute a localized provider. */
-public class DefaultMessageProvider<S> : MessageProvider<S> {
+/**
+ * The built-in texts, shipped as the resource bundle [BUNDLE] in English (default) and German (`de`).
+ * Other locales fall back to English, never to the JVM default locale. [locale] is read on every
+ * message, so a manager can switch it at any time. See [ResourceBundleMessageProvider] for the keys
+ * and placeholders; override the manager's `messageProvider` to replace the texts.
+ */
+public class DefaultMessageProvider<S>(private val locale: () -> Locale) : MessageProvider<S> {
+
+    public constructor(locale: Locale = Locale.ENGLISH) : this({ locale })
+
     override fun format(sender: S, error: PolyglotException): String =
-        error.message ?: "Command error"
+        ResourceBundleMessageProvider.format(ResourceBundle.getBundle(BUNDLE, locale(), NO_FALLBACK), error)
+
+    public companion object {
+        /** Base name of the bundled message texts. */
+        public const val BUNDLE: String = "lol.simeon.polyglot.messages"
+
+        private val NO_FALLBACK = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
+    }
 }

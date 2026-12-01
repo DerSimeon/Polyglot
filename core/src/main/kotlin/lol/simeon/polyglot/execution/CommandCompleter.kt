@@ -49,14 +49,7 @@ public class CommandCompleter<S>(
 ) {
     /** @param args the tokens following the root command name; the last is the partial token. */
     public suspend fun complete(root: CommandNode<S>, sender: S, args: List<String>): List<Suggestion> {
-        var node = root
-        var index = 0
-        while (index < args.size - 1) {
-            val child = node.child(args[index]) ?: break
-            node = child
-            index++
-        }
-
+        val (node, index) = walk(root, sender, args) ?: return emptyList()
         val partial = args.lastOrNull().orEmpty()
         val preceding = if (args.size - 1 > index) args.subList(index, args.size - 1) else emptyList()
         val result = mutableListOf<Suggestion>()
@@ -87,6 +80,24 @@ public class CommandCompleter<S>(
         }
 
         return result.distinctBy { it.value }
+    }
+
+    /**
+     * Descends through the sub-command names among the completed [args]: the deepest node reached and
+     * the index of the first token past it, or `null` when the sender may not use the root or a group
+     * on the way (then nothing beneath it is suggested).
+     */
+    private suspend fun walk(root: CommandNode<S>, sender: S, args: List<String>): Pair<CommandNode<S>, Int>? {
+        if (!permits(root, sender)) return null
+        var node = root
+        var index = 0
+        while (index < args.size - 1) {
+            val child = node.child(args[index]) ?: break
+            if (!permits(child, sender)) return null
+            node = child
+            index++
+        }
+        return node to index
     }
 
     private suspend fun suggestFor(arg: CommandArgument, sender: S, partial: String): List<Suggestion> {

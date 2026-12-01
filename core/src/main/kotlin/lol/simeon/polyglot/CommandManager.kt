@@ -38,6 +38,7 @@ import lol.simeon.polyglot.argument.BuiltInParsers
 import lol.simeon.polyglot.argument.ParserRegistry
 import lol.simeon.polyglot.dsl.CommandBuilder
 import lol.simeon.polyglot.dsl.command
+import lol.simeon.polyglot.exception.CommandExecutionException
 import lol.simeon.polyglot.exception.PolyglotException
 import lol.simeon.polyglot.exception.UnknownCommandException
 import lol.simeon.polyglot.execution.ArgumentInput
@@ -51,6 +52,9 @@ import lol.simeon.polyglot.scanner.AnnotationScanner
 import lol.simeon.polyglot.scanner.GuardContributor
 import lol.simeon.polyglot.suggestion.Suggestion
 import lol.simeon.polyglot.suggestion.SuggestionRegistry
+import java.util.Locale
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /**
  * Platform-agnostic command engine. Each platform subclasses this, wires a [coroutineScope],
@@ -70,8 +74,11 @@ public abstract class CommandManager<S> {
     /** Permission check; defaults to allow-all. Override per platform. */
     protected open val permissionResolver: PermissionResolver<S> = PermissionResolver { _, _ -> true }
 
-    /** Error formatter; defaults to the exception message. Override to localize. */
-    protected open val messageProvider: MessageProvider<S> = DefaultMessageProvider()
+    /** Language of the built-in error texts: English by default, `Locale.GERMAN` for German. */
+    public var locale: Locale = Locale.ENGLISH
+
+    /** Error formatter; defaults to the bundled texts in [locale]. Override to replace every message. */
+    protected open val messageProvider: MessageProvider<S> = DefaultMessageProvider { locale }
 
     /** Contributors translating platform annotations into runtime guards. Override per platform. */
     protected open val guardContributors: List<GuardContributor<S>> = emptyList()
@@ -109,7 +116,7 @@ public abstract class CommandManager<S> {
     public suspend fun dispatch(sender: S, input: List<String>) {
         if (input.isEmpty()) return
         val root = resolveRoot(input.first()) ?: throw UnknownCommandException(input.first())
-        executor.execute(root, sender, input.drop(1))
+        logExecutionFailure(sender, input) { executor.execute(root, sender, input.drop(1)) }
     }
 
     /**
@@ -123,8 +130,34 @@ public abstract class CommandManager<S> {
         optionTokens: List<String> = emptyList(),
         rawInput: List<String> = emptyList(),
     ) {
-        executor.executeResolved(path, sender, inputs, optionTokens, rawInput)
+        val commandLine = rawInput.ifEmpty { path.map { it.name } }
+        logExecutionFailure(sender, commandLine) { executor.executeResolved(path, sender, inputs, optionTokens, rawInput) }
     }
+
+    private inline fun logExecutionFailure(sender: S, commandLine: List<String>, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: CommandExecutionException) {
+            logFailure(sender, commandLine.joinToString(" "), error.cause ?: error)
+            throw error
+        }
+    }
+
+    /** Display name of [sender] for log lines. Default: `toString()`; platforms return the real name. */
+    protected open fun senderName(sender: S): String = sender.toString()
+
+    /**
+     * Logs an unexpected failure ([error] is the original throwable of a [CommandExecutionException])
+     * with its full stack trace. Called before the error reaches [onError] or the caller of [dispatch].
+     * Default: `java.util.logging` at SEVERE; platforms route it to their own logger.
+     */
+    protected open fun logFailure(sender: S, commandLine: String, error: Throwable) {
+        Logger.getLogger(javaClass.name).log(Level.SEVERE, failureMessage(sender, commandLine), error)
+    }
+
+    /** The log line [logFailure] writes: command line and sender. */
+    protected fun failureMessage(sender: S, commandLine: String): String =
+        "Command '/$commandLine' issued by ${senderName(sender)} failed"
 
     /** Like [dispatch] but returns the failure instead of throwing. */
     public suspend fun dispatchCatching(sender: S, input: List<String>): Result<Unit> =

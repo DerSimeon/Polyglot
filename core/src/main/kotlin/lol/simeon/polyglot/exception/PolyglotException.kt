@@ -38,4 +38,19 @@ package lol.simeon.polyglot.exception
 public sealed class PolyglotException(
     message: String,
     cause: Throwable? = null,
-) : RuntimeException(message, cause)
+) : RuntimeException(message, cause) {
+
+    /**
+     * Space-separated path of the command that failed (for example `rpzeit set-override`). Filled in
+     * by the executor; empty when the failure happened before any command was resolved.
+     */
+    public var commandPath: String = ""
+        internal set
+
+    /**
+     * Usage line of [commandPath] without a leading slash (for example
+     * `rpzeit set-override <ticks> <minutes>`, see [lol.simeon.polyglot.model.CommandUsage]); empty when unknown.
+     */
+    public var usage: String = ""
+        internal set
+}

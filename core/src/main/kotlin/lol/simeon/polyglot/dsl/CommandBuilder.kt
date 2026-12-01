@@ -47,6 +47,8 @@ public class CommandBuilder<S>(private val name: String) {
     private var aliases: List<String> = emptyList()
     private var description: String = ""
     private var permission: String? = null
+    private var usage: String = ""
+    private var strict: Boolean = true
     private var handler: CommandHandler<S>? = null
     private val arguments: MutableList<CommandArgument> = mutableListOf()
     private val guards: MutableList<CommandGuard<S>> = mutableListOf()
@@ -62,6 +64,16 @@ public class CommandBuilder<S>(private val name: String) {
 
     public fun permission(node: String) {
         permission = node
+    }
+
+    /** Full usage line (e.g. `rpzeit set-override <ticks> <minutes>`); unset: generated from the tree. */
+    public fun usage(value: String) {
+        usage = value
+    }
+
+    /** `false` lets this command ignore input left over after its last argument (default: rejected). */
+    public fun strict(value: Boolean) {
+        strict = value
     }
 
     /** Attaches a runtime guard that runs before this node's handler (and its subcommands). */
@@ -157,6 +169,8 @@ public class CommandBuilder<S>(private val name: String) {
         handler = handler,
         children = children,
         guards = guards.toList(),
+        usage = usage,
+        strict = strict,
     )
 }
 

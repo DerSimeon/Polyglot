@@ -40,10 +40,11 @@ import lol.simeon.polyglot.exception.CommandExecutionException
 import lol.simeon.polyglot.exception.MissingArgumentException
 import lol.simeon.polyglot.exception.NoPermissionException
 import lol.simeon.polyglot.exception.PolyglotException
+import lol.simeon.polyglot.exception.TooManyArgumentsException
 import lol.simeon.polyglot.exception.UnknownCommandException
 import lol.simeon.polyglot.model.CommandArgument
-import lol.simeon.polyglot.model.CommandHandler
 import lol.simeon.polyglot.model.CommandNode
+import lol.simeon.polyglot.model.CommandUsage
 import lol.simeon.polyglot.permission.PermissionResolver
 
 /**
@@ -61,19 +62,22 @@ public class CommandExecutor<S>(
     public suspend fun execute(root: CommandNode<S>, sender: S, args: List<String>) {
         val queue = ArgumentQueue(args)
         val path = mutableListOf(root)
-        authorize(root, sender)
+        withCommandContext(path) {
+            authorize(root, sender)
 
-        while (queue.hasNext()) {
-            val child = path.last().child(queue.peek()!!) ?: break
-            queue.next()
-            path += child
-            authorize(child, sender)
+            while (queue.hasNext()) {
+                val child = path.last().child(queue.peek()!!) ?: break
+                queue.next()
+                path += child
+                authorize(child, sender)
+            }
+
+            val node = path.last()
+            // a group without default handler: the next token (if any) is an unknown sub-command
+            val handler = node.handler ?: throw UnknownCommandException(queue.peek() ?: pathOf(path))
+            val parsed = parseArguments(node, sender, queue)
+            handler.handle(CommandContext(sender, pathOf(path), parsed, args))
         }
-
-        val node = path.last()
-        val handler = node.handler ?: throw UnknownCommandException(pathOf(path))
-        val parsed = parseArguments(node.arguments, sender, queue)
-        invoke(handler, CommandContext(sender, pathOf(path), parsed, args))
     }
 
     /**
@@ -94,6 +98,16 @@ public class CommandExecutor<S>(
         rawInput: List<String> = emptyList(),
     ) {
         require(path.isNotEmpty()) { "path must contain at least the root node" }
+        withCommandContext(path) { executeResolvedPath(path, sender, inputs, optionTokens, rawInput) }
+    }
+
+    private suspend fun executeResolvedPath(
+        path: List<CommandNode<S>>,
+        sender: S,
+        inputs: Map<String, ArgumentInput>,
+        optionTokens: List<String>,
+        rawInput: List<String>,
+    ) {
         for (node in path) authorize(node, sender)
 
         val node = path.last()
@@ -120,28 +134,42 @@ public class CommandExecutor<S>(
 
         val result = LinkedHashMap<String, Any?>()
         for (arg in positionals) {
-            result[arg.name] = bindInput(arg, sender, effectiveInputs[arg.name] ?: ArgumentInput.Absent)
+            result[arg.name] = bindInput(arg, node.strict, sender, effectiveInputs[arg.name] ?: ArgumentInput.Absent)
         }
         result += optionValues
-        invoke(handler, CommandContext(sender, pathOf(path), result, rawInput))
+        handler.handle(CommandContext(sender, pathOf(path), result, rawInput))
     }
 
+    /**
+     * Runs [block] for the command at the end of [path] (read when a failure occurs, so a partially
+     * walked path is reported as far as it got). Every [PolyglotException] gets the command path and
+     * usage attached; anything else (a throwing handler or parser) is wrapped in a
+     * [CommandExecutionException] that keeps the original as its cause.
+     */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun invoke(handler: CommandHandler<S>, context: CommandContext<S>) {
+    private inline fun withCommandContext(path: List<CommandNode<S>>, block: () -> Unit) {
         try {
-            handler.handle(context)
+            block()
         } catch (ex: PolyglotException) {
-            throw ex
+            throw ex.withContext(path)
         } catch (ex: Throwable) {
-            throw CommandExecutionException(context.commandPath, ex)
+            throw CommandExecutionException(pathOf(path), ex).withContext(path)
         }
+    }
+
+    private fun PolyglotException.withContext(path: List<CommandNode<S>>): PolyglotException = apply {
+        if (commandPath.isEmpty()) commandPath = pathOf(path)
+        if (usage.isEmpty()) usage = CommandUsage.of(path)
     }
 
     private fun pathOf(path: List<CommandNode<S>>): String = path.joinToString(" ") { it.name }
 
-    private suspend fun bindInput(arg: CommandArgument, sender: S, input: ArgumentInput): Any? = when (input) {
+    private suspend fun bindInput(arg: CommandArgument, strict: Boolean, sender: S, input: ArgumentInput): Any? = when (input) {
         is ArgumentInput.Absent -> if (arg.optional) null else throw MissingArgumentException(arg.name)
-        is ArgumentInput.Raw -> bindArgument(arg, sender, ArgumentQueue(input.tokens))
+        is ArgumentInput.Raw -> {
+            val queue = ArgumentQueue(input.tokens)
+            bindArgument(arg, sender, queue).also { rejectLeftover(strict, queue) }
+        }
         is ArgumentInput.Resolved -> {
             val value = input.value
             if (value != null) checkChoice(arg, value.toString())
@@ -162,23 +190,31 @@ public class CommandExecutor<S>(
         if (!permissions.hasPermission(sender, node0)) throw NoPermissionException(node0)
     }
 
+    /** Fails with [TooManyArgumentsException] when a [strict] command left tokens in [queue] unused. */
+    private fun rejectLeftover(strict: Boolean, queue: ArgumentQueue) {
+        if (strict && queue.hasNext()) throw TooManyArgumentsException(queue.remaining())
+    }
+
     private suspend fun parseArguments(
-        arguments: List<CommandArgument>,
+        node: CommandNode<S>,
         sender: S,
         queue: ArgumentQueue,
     ): Map<String, Any?> {
+        val arguments = node.arguments
         if (arguments.none { it.named || it.flag }) {
             val result = LinkedHashMap<String, Any?>()
             for (arg in arguments) {
                 result[arg.name] = bindArgument(arg, sender, queue)
             }
+            rejectLeftover(node.strict, queue)
             return result
         }
-        return parseMixed(arguments, sender, queue)
+        return parseMixed(arguments, node.strict, sender, queue)
     }
 
     private suspend fun parseMixed(
         arguments: List<CommandArgument>,
+        strict: Boolean,
         sender: S,
         queue: ArgumentQueue,
     ): Map<String, Any?> {
@@ -191,6 +227,7 @@ public class CommandExecutor<S>(
         for (arg in arguments.filter { it.positional }) {
             result[arg.name] = bindArgument(arg, sender, positionalQueue)
         }
+        rejectLeftover(strict, positionalQueue)
         result += optionValues
         return result
     }

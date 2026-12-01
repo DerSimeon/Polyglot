@@ -33,17 +33,27 @@ package lol.simeon.polyglot.paper
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import lol.simeon.polyglot.annotation.Command
 import lol.simeon.polyglot.annotation.Permission
+import lol.simeon.polyglot.dsl.command
 import lol.simeon.polyglot.paper.legacy.LegacyPaperPlatform
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
+import org.bukkit.help.HelpMap
+import org.bukkit.help.HelpTopic
+import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import java.util.Locale
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
@@ -75,16 +85,29 @@ private class GiveCommand {
     fun who(sender: PaperSender, target: Player) {
         Recorder.calls += "who:${target.name}"
     }
+
+    @Command(name = "boom")
+    fun boom(sender: PaperSender) {
+        error("kaputt")
+    }
+}
+
+@Command(name = "rpzeit", description = "Server time", aliases = ["rptime"], usage = "rpzeit set-override <ticks> <minutes>")
+private class TimeCommand {
+    @Command(name = "set-override")
+    fun setOverride(sender: PaperSender, ticks: Int, minutes: Int) = Unit
 }
 
 class PaperMockBukkitTest {
     private lateinit var server: ServerMock
     private lateinit var manager: PaperCommandManager
+    private lateinit var plugin: Plugin
 
     @BeforeEach
     fun setUp() {
         server = MockBukkit.mock()
-        manager = PaperCommandManager(MockBukkit.createMockPlugin())
+        plugin = MockBukkit.createMockPlugin()
+        manager = PaperCommandManager(plugin)
         manager.register(GiveCommand())
         Recorder.calls.clear()
     }
@@ -141,5 +164,75 @@ class PaperMockBukkitTest {
         assertEquals("1.21.11", LegacyPaperPlatform.MINECRAFT_VERSION)
         val created = LegacyPaperPlatform.createManager(MockBukkit.createMockPlugin())
         assertTrue(created.commands.isEmpty())
+    }
+
+    @Test
+    fun `a throwing handler is logged through the plugin logger and reported to the sender`() {
+        val records = mutableListOf<LogRecord>()
+        plugin.logger.addHandler(object : Handler() {
+            override fun publish(record: LogRecord) {
+                records += record
+            }
+
+            override fun flush() = Unit
+
+            override fun close() = Unit
+        })
+        val player = server.addPlayer("Alex")
+        manager.executeCommand(sourceOf(player), "give", arrayOf("boom"))
+
+        val record = records.single()
+        assertEquals(Level.SEVERE, record.level)
+        assertEquals("kaputt", record.thrown.message)
+        assertTrue(record.message.contains("/give boom") && record.message.contains("Alex"))
+        assertEquals("An internal error occurred while running /give boom.", player.nextMessage())
+    }
+
+    @Test
+    fun `leftover input and german messages reach the sender`() {
+        manager.locale = Locale.GERMAN
+        manager.executeCommand(sourceOf(server.consoleSender), "give", arrayOf("item", "stone", "extra"))
+        assertTrue(Recorder.calls.isEmpty())
+        assertEquals("Zu viele Argumente: extra. Nutzung: /give item <material>", server.consoleSender.nextMessage())
+    }
+
+    @Test
+    fun `help topics show the explicit or generated usage`() {
+        manager.register(TimeCommand())
+        val helpMap = mockk<HelpMap>(relaxed = true)
+        every { helpMap.getHelpTopic(any()) } returns null
+        val added = mutableListOf<HelpTopic>()
+        every { helpMap.addTopic(capture(added)) } returns Unit
+
+        manager.installHelpTopics(helpMap)
+
+        val time = added.single { it.name == "/rpzeit" }
+        val full = time.getFullText(server.consoleSender)
+        assertEquals("Server time", time.shortText)
+        assertTrue(full.contains("Usage: §f/rpzeit set-override <ticks> <minutes>"))
+        assertTrue(full.contains("rptime"))
+        val give = added.single { it.name == "/give" }.getFullText(server.consoleSender)
+        assertTrue(give.contains("/give <"), give)
+    }
+
+    @Test
+    fun `help topics amend a topic the server already built`() {
+        val existing = mockk<HelpTopic>(relaxed = true)
+        val helpMap = mockk<HelpMap>(relaxed = true)
+        every { helpMap.getHelpTopic("/give") } returns existing
+
+        manager.installHelpTopics(helpMap)
+
+        verify { existing.amendTopic(any(), match { it.contains("Usage: §f/give <") }) }
+        verify(exactly = 0) { helpMap.addTopic(any()) }
+    }
+
+    @Test
+    fun `help topic visibility follows the root permission`() {
+        val topic = PolyglotHelpTopic(manager.resolveRoot("give")!!, "give")
+        assertTrue(topic.canSee(server.addPlayer("Alex")))
+        val guarded = command<PaperSender>("secret") { permission("secret.use") }
+        val player = server.addPlayer("Bo")
+        assertFalse(PolyglotHelpTopic(guarded, "secret").canSee(player))
     }
 }
