@@ -40,10 +40,16 @@ import kotlinx.coroutines.runBlocking
 import lol.simeon.polyglot.CommandManager
 import lol.simeon.polyglot.exception.PolyglotException
 import lol.simeon.polyglot.model.CommandNode
+import lol.simeon.polyglot.model.CommandUsage
 import lol.simeon.polyglot.permission.PermissionResolver
 import org.bukkit.Material
 import org.bukkit.entity.Player
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.server.ServerLoadEvent
+import org.bukkit.help.HelpMap
 import org.bukkit.plugin.Plugin
+import java.util.logging.Level
 
 /**
  * Paper command adapter. Publishes commands through the Brigadier lifecycle API (as
@@ -75,8 +81,39 @@ public open class PaperCommandManager(
         // Registration is deferred to the COMMANDS lifecycle event; see install().
     }
 
-    /** Registers the lifecycle handler that publishes all registered commands to the server. */
+    override fun senderName(sender: PaperSender): String = sender.bukkitSender.name
+
+    override fun logFailure(sender: PaperSender, commandLine: String, error: Throwable) {
+        plugin.logger.log(Level.SEVERE, failureMessage(sender, commandLine), error)
+    }
+
+    /**
+     * Points `/help <command>` of every registered root at its usage line (explicit `@Command(usage)`
+     * or generated, see [CommandUsage]). [install] calls this on each [ServerLoadEvent], after the
+     * server built its help topics; an existing topic is amended in place, a missing one added.
+     */
+    public fun installHelpTopics(helpMap: HelpMap = plugin.server.helpMap) {
+        for (root in commands.values.distinct()) {
+            val topic = PolyglotHelpTopic(root, CommandUsage.of(listOf(root)))
+            val existing = helpMap.getHelpTopic(topic.name)
+            // ponytail: amendTopic replaces a literal "<text>" with the old text (Bukkit API); an argument
+            // named "text" would render oddly in help. HelpMap offers no remove/replace to avoid it.
+            if (existing == null) helpMap.addTopic(topic) else existing.amendTopic(topic.shortText, topic.text)
+        }
+    }
+
+    /**
+     * Registers the lifecycle handler that publishes all registered commands to the server, and the
+     * listener that installs their help topics (see [installHelpTopics]).
+     */
     public fun install() {
+        plugin.server.pluginManager.registerEvent(
+            ServerLoadEvent::class.java,
+            object : Listener {},
+            EventPriority.MONITOR,
+            { _, _ -> installHelpTopics() },
+            plugin,
+        )
         plugin.lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
             val registrar = event.registrar()
             commands.values.distinct().forEach { root ->

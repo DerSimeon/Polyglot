@@ -32,7 +32,7 @@
 package lol.simeon.polyglot.exception
 
 /** The token [input] could not be parsed into the [argumentName] of type [expectedType]. */
-public class ArgumentParseException(
+public open class ArgumentParseException(
     public val argumentName: String,
     public val expectedType: String,
     public val input: String,

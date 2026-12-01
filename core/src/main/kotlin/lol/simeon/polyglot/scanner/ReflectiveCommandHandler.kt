@@ -33,6 +33,7 @@ package lol.simeon.polyglot.scanner
 
 import lol.simeon.polyglot.context.CommandContext
 import lol.simeon.polyglot.model.CommandHandler
+import java.lang.reflect.InvocationTargetException
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.callSuspendBy
@@ -70,10 +71,15 @@ public class ReflectiveCommandHandler<S>(
             call[parameter] = value
         }
 
-        if (function.isSuspend) {
-            function.callSuspendBy(call)
-        } else {
-            function.callBy(call)
+        try {
+            if (function.isSuspend) {
+                function.callSuspendBy(call)
+            } else {
+                function.callBy(call)
+            }
+        } catch (ex: InvocationTargetException) {
+            // surface what the handler threw: a PolyglotException stays one, anything else is logged as itself
+            throw ex.targetException
         }
     }
 }

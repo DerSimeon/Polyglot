@@ -108,6 +108,8 @@ public class AnnotationScanner<S>(
             handler = groupHandler,
             children = children,
             guards = guardsFor(kClass),
+            usage = command.usage,
+            strict = command.strict,
         )
     }
 
@@ -122,6 +124,8 @@ public class AnnotationScanner<S>(
             handler = handler,
             children = emptyMap(),
             guards = guardsFor(function),
+            usage = command.usage,
+            strict = command.strict,
         )
     }
 

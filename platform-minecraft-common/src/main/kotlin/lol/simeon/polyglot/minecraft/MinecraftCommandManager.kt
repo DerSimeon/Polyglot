@@ -55,6 +55,7 @@ import net.minecraft.commands.CommandBuildContext
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import org.slf4j.LoggerFactory
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
@@ -131,5 +132,11 @@ public open class MinecraftCommandManager(
 
     override fun onError(sender: MinecraftSender, error: PolyglotException) {
         sender.source.sendFailure(Component.literal(formatError(sender, error)))
+    }
+
+    override fun senderName(sender: MinecraftSender): String = sender.source.textName
+
+    override fun logFailure(sender: MinecraftSender, commandLine: String, error: Throwable) {
+        LoggerFactory.getLogger(javaClass).error(failureMessage(sender, commandLine), error)
     }
 }

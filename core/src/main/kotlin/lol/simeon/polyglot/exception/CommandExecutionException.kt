@@ -31,8 +31,15 @@
 
 package lol.simeon.polyglot.exception
 
-/** The command handler itself threw. Wraps the original [cause]. */
+/**
+ * The command handler (or a parser) threw something unexpected. Wraps the original [cause]; the
+ * manager logs it with its stack trace, while the sender only sees a generic error message.
+ */
 public class CommandExecutionException(
-    public val commandPath: String,
+    commandPath: String,
     cause: Throwable,
-) : PolyglotException("Command '$commandPath' failed: ${cause.message}", cause)
+) : PolyglotException("Command '$commandPath' failed: ${cause.message}", cause) {
+    init {
+        this.commandPath = commandPath
+    }
+}

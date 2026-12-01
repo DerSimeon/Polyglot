@@ -48,4 +48,9 @@ class TestCommandManager : CommandManager<TestSender>() {
     override fun registerNative(node: CommandNode<TestSender>) {
         registeredRoots += node
     }
+
+    override fun senderName(sender: TestSender): String = sender.name
+
+    /** Exposes the protected formatter so tests can check the sender-facing text. */
+    fun message(error: lol.simeon.polyglot.exception.PolyglotException): String = formatError(TestSender(), error)
 }

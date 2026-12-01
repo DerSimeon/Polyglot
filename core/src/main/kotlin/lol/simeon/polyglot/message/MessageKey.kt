@@ -34,9 +34,13 @@ package lol.simeon.polyglot.message
 /** Stable keys for each user-facing error category, used to look up localized templates. */
 public enum class MessageKey(public val bundleKey: String) {
     UNKNOWN_COMMAND("polyglot.unknownCommand"),
+
+    /** A sub-command did not match below a known command; falls back to [UNKNOWN_COMMAND]'s template. */
+    UNKNOWN_SUBCOMMAND("polyglot.unknownSubcommand"),
     NO_PERMISSION("polyglot.noPermission"),
     MISSING_ARGUMENT("polyglot.missingArgument"),
     INVALID_ARGUMENT("polyglot.invalidArgument"),
+    TOO_MANY_ARGUMENTS("polyglot.tooManyArguments"),
     EXECUTION_ERROR("polyglot.executionError"),
     GUARD_REJECTED("polyglot.guardRejected"),
 }

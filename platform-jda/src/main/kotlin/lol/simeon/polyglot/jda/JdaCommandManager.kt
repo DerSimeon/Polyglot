@@ -56,6 +56,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter
 import net.dv8tion.jda.api.interactions.InteractionContextType
 import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData
+import org.slf4j.LoggerFactory
 
 /**
  * JDA adapter supporting both slash commands and configurable prefix (message) commands over a
@@ -88,6 +89,12 @@ public open class JdaCommandManager(
 
     override fun onError(sender: JdaSender, error: PolyglotException) {
         sender.reply(formatError(sender, error), ephemeral = true)
+    }
+
+    override fun senderName(sender: JdaSender): String = sender.user.name
+
+    override fun logFailure(sender: JdaSender, commandLine: String, error: Throwable) {
+        LoggerFactory.getLogger(javaClass).error(failureMessage(sender, commandLine), error)
     }
 
     /** Builds the slash-command payloads for every registered root command. */

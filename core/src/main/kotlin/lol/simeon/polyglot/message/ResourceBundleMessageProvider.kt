@@ -37,33 +37,71 @@ import lol.simeon.polyglot.exception.GuardRejectedException
 import lol.simeon.polyglot.exception.MissingArgumentException
 import lol.simeon.polyglot.exception.NoPermissionException
 import lol.simeon.polyglot.exception.PolyglotException
+import lol.simeon.polyglot.exception.TooManyArgumentsException
 import lol.simeon.polyglot.exception.UnknownCommandException
 import java.util.ResourceBundle
 
 /**
- * Formats errors from a [ResourceBundle]. Templates use positional placeholders `{0}`, `{1}`, …;
- * for example `polyglot.invalidArgument=Invalid value '{0}' for '{1}' (expected {2})`. Falls back to
+ * Formats errors from a [ResourceBundle]. Templates use named placeholders or their positional
+ * index (`{0}`, `{1}`, … in the order listed):
+ *
+ * | key | placeholders |
+ * |---|---|
+ * | `polyglot.unknownCommand` / `polyglot.unknownSubcommand` | `{input}` |
+ * | `polyglot.noPermission` | `{permission}` |
+ * | `polyglot.missingArgument` | `{argument}` |
+ * | `polyglot.invalidArgument` | `{input}`, `{argument}`, `{type}`, `{reason}` |
+ * | `polyglot.tooManyArguments` | `{input}` (the leftover tokens) |
+ * | `polyglot.executionError` | `{command}` |
+ * | `polyglot.guardRejected` | `{reason}` |
+ *
+ * Every key additionally gets `{command}` (path such as `rpzeit set-override`) and `{usage}` (usage
+ * line without leading slash), for example `polyglot.missingArgument=Usage: /{usage}`. Falls back to
  * the exception's own message when a key is missing.
  */
 public class ResourceBundleMessageProvider<S>(
     private val bundle: ResourceBundle,
 ) : MessageProvider<S> {
 
-    override fun format(sender: S, error: PolyglotException): String {
-        val (key, args) = describe(error)
-        if (!bundle.containsKey(key.bundleKey)) return error.message ?: key.bundleKey
-        return args.foldIndexed(bundle.getString(key.bundleKey)) { index, acc, value ->
-            acc.replace("{$index}", value)
-        }
-    }
+    override fun format(sender: S, error: PolyglotException): String = format(bundle, error)
 
-    private fun describe(error: PolyglotException): Pair<MessageKey, List<String>> = when (error) {
-        is UnknownCommandException -> MessageKey.UNKNOWN_COMMAND to listOf(error.input)
-        is NoPermissionException -> MessageKey.NO_PERMISSION to listOf(error.node)
-        is MissingArgumentException -> MessageKey.MISSING_ARGUMENT to listOf(error.argumentName)
-        is ArgumentParseException ->
-            MessageKey.INVALID_ARGUMENT to listOf(error.input, error.argumentName, error.expectedType)
-        is CommandExecutionException -> MessageKey.EXECUTION_ERROR to listOf(error.commandPath)
-        is GuardRejectedException -> MessageKey.GUARD_REJECTED to listOf(error.reason)
+    internal companion object {
+        fun format(bundle: ResourceBundle, error: PolyglotException): String {
+            val (key, values) = describe(error)
+            val template = templateFor(bundle, key) ?: return error.message ?: key.bundleKey
+            var result = template
+            values.entries.forEachIndexed { index, (name, value) ->
+                result = result.replace("{$name}", value).replace("{$index}", value)
+            }
+            return result
+        }
+
+        private fun templateFor(bundle: ResourceBundle, key: MessageKey): String? = when {
+            bundle.containsKey(key.bundleKey) -> bundle.getString(key.bundleKey)
+            key == MessageKey.UNKNOWN_SUBCOMMAND -> templateFor(bundle, MessageKey.UNKNOWN_COMMAND)
+            else -> null
+        }
+
+        // the first values keep the positional order of 1.2.x templates
+        private fun describe(error: PolyglotException): Pair<MessageKey, Map<String, String>> {
+            val (key, values) = when (error) {
+                is UnknownCommandException -> {
+                    val key = if (error.commandPath.isEmpty()) MessageKey.UNKNOWN_COMMAND else MessageKey.UNKNOWN_SUBCOMMAND
+                    key to listOf("input" to error.input)
+                }
+                is NoPermissionException -> MessageKey.NO_PERMISSION to listOf("permission" to error.node)
+                is MissingArgumentException -> MessageKey.MISSING_ARGUMENT to listOf("argument" to error.argumentName)
+                is TooManyArgumentsException -> MessageKey.TOO_MANY_ARGUMENTS to listOf("input" to error.input)
+                is ArgumentParseException -> MessageKey.INVALID_ARGUMENT to listOf(
+                    "input" to error.input,
+                    "argument" to error.argumentName,
+                    "type" to error.expectedType,
+                    "reason" to (error.reason ?: "expected ${error.expectedType}"),
+                )
+                is CommandExecutionException -> MessageKey.EXECUTION_ERROR to emptyList()
+                is GuardRejectedException -> MessageKey.GUARD_REJECTED to listOf("reason" to error.reason)
+            }
+            return key to linkedMapOf(*values.toTypedArray(), "command" to error.commandPath, "usage" to error.usage)
+        }
     }
 }

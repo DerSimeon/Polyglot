@@ -39,6 +39,12 @@ package lol.simeon.polyglot.annotation
  *
  * When a class carries [Command] and also defines annotated member functions, those functions
  * become its children. Deeper nesting is expressed with nested [Command] classes.
+ *
+ * @property usage full usage line shown in help and error messages, e.g.
+ *   `rpzeit set-override <ticks> <minutes>` (a leading `/` is ignored). Empty: generated from the
+ *   command tree.
+ * @property strict when `true` (default), input left over after the last argument fails with
+ *   [lol.simeon.polyglot.exception.TooManyArgumentsException]; `false` silently ignores it.
  */
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
@@ -46,4 +52,6 @@ public annotation class Command(
     val name: String,
     val aliases: Array<String> = [],
     val description: String = "",
+    val usage: String = "",
+    val strict: Boolean = true,
 )

@@ -65,8 +65,35 @@ fun run(
 ```
 
 Named options and flags are order-independent relative to positionals. Beyond `@Range`/`@Choice`,
-register custom `ArgumentValidator`s via the DSL, and localize all user-facing errors with
-`ResourceBundleMessageProvider`.
+register custom `ArgumentValidator`s via the DSL.
+
+### Usage, leftover input & error messages
+
+- **Usage lines**: `@Command(usage = "rpzeit set-override <ticks> <minutes>")` (DSL: `usage("…")`) sets
+  the line shown in help and error messages; a leading `/` is ignored. Without it the usage is
+  generated from the tree: `name <sub1|sub2>` for groups (`[sub1|sub2]` when the group has a
+  `@Default`), then `<required>`, `[<optional>]`, `<greedy...>`, `--named <named>`, `[--flag]`.
+  `CommandUsage.of(path)` returns it for any node path. On Paper, `/help <command>` shows it.
+- **Strict leftover check**: input left after the last argument (`/cmd set 5 extra words`) fails
+  with `TooManyArgumentsException` (an `ArgumentParseException`, `leftover` holds the tokens) unless
+  the last argument is `@Greedy`. Opt out per command with `@Command(strict = false)` / `strict(false)`.
+- **Error context**: every `PolyglotException` carries `commandPath` (`rpzeit set-override`) and
+  `usage` once the executor resolved a command, including `MissingArgumentException`,
+  `ArgumentParseException`, `TooManyArgumentsException`, `NoPermissionException` and
+  `UnknownCommandException` (for an unknown sub-command, `input` is the offending token).
+- **Built-in texts in English and German**: the default messages ship as the resource bundle
+  `lol.simeon.polyglot.messages` (`en` default, `de`). Choose per manager with
+  `manager.locale = Locale.GERMAN` → `Fehlendes Argument: minutes. Nutzung: /rpzeit set-override <ticks> <minutes>`,
+  `Dir fehlt die Berechtigung.`, `Unbekannter Unterbefehl: foo. Nutzung: /…`,
+  `'abc' ist kein gültiger Wert für ticks.` Other locales fall back to English. To replace texts,
+  override `messageProvider` with a `ResourceBundleMessageProvider(yourBundle)` (named placeholders
+  `{input}`, `{argument}`, `{type}`, `{reason}`, `{permission}`, `{command}`, `{usage}`, or the
+  positional `{0}`, `{1}`, … of 1.2) or your own `MessageProvider`.
+- **Failures are logged**: when a handler (or a parser) throws something that is not a
+  `PolyglotException`, the sender gets the generic execution-error text and the manager logs the
+  original throwable with its full stack trace, the command line and the sender name — through the
+  plugin logger on Paper, SLF4J on JDA/Fabric/NeoForge, `java.util.logging` on the CLI. Override
+  `logFailure` / `senderName` to change where it goes.
 
 ## Example — annotations
 
@@ -154,6 +181,12 @@ val manager = ModernPaperPlatform.createManager(this)   // or LegacyPaperPlatfor
 manager.register(PartyCommand())
 manager.install()                                       // publishes via the COMMANDS lifecycle event
 ```
+
+`install()` also adds a `/help` topic per root command (description, usage line, aliases), applied
+on each `ServerLoadEvent`; call `installHelpTopics()` yourself if your plugin loads later. Tab
+completion only lists what the sender may run: nothing under a root or group whose `@Permission`
+they lack. Commands run on the server thread, and `suspend` handlers are run with `runBlocking` on
+it: they block the server thread until they finish, so move slow work to your own scope.
 
 ### Fabric & NeoForge
 
