@@ -77,6 +77,14 @@ register custom `ArgumentValidator`s via the DSL.
 - **Strict leftover check**: input left after the last argument (`/cmd set 5 extra words`) fails
   with `TooManyArgumentsException` (an `ArgumentParseException`, `leftover` holds the tokens) unless
   the last argument is `@Greedy`. Opt out per command with `@Command(strict = false)` / `strict(false)`.
+- **Words are counted before they are converted** (since 1.4): for `(ticks: Int, minutes: Int)`,
+  `set-override 12:00` fails with `MissingArgumentException` for `minutes`, and `1 2 3` with
+  `TooManyArgumentsException`, before `12:00` or `1` is parsed. Options and flags are sorted out
+  first; a `@Greedy` argument takes any surplus. Commands whose arguments use a custom parser
+  (which may read several words) keep the old bind-then-count order.
+- **Number reasons**: the built-in number parsers report `not a whole number`, `number out of range`
+  or `not a number` in `ArgumentParseException.reason` (the token stays in `input`), never the
+  JVM's `For input string: …` text.
 - **Error context**: every `PolyglotException` carries `commandPath` (`rpzeit set-override`) and
   `usage` once the executor resolved a command, including `MissingArgumentException`,
   `ArgumentParseException`, `TooManyArgumentsException`, `NoPermissionException` and
