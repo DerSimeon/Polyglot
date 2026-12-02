@@ -32,6 +32,8 @@
 package lol.simeon.polyglot.execution
 
 import lol.simeon.polyglot.argument.ArgumentQueue
+import lol.simeon.polyglot.argument.EnumArgumentParser
+import lol.simeon.polyglot.argument.LambdaArgumentParser
 import lol.simeon.polyglot.argument.ParseContext
 import lol.simeon.polyglot.argument.ParserRegistry
 import lol.simeon.polyglot.context.CommandContext
@@ -195,6 +197,22 @@ public class CommandExecutor<S>(
         if (strict && queue.hasNext()) throw TooManyArgumentsException(queue.remaining())
     }
 
+    /**
+     * Counts [tokens] against [positionals] before anything is converted, so `set-override 12:00`
+     * for `(ticks: Int, minutes: Int)` reports the missing `minutes` instead of failing to parse
+     * `12:00`. Every argument takes one token here; a greedy one takes the rest. Skipped when an
+     * argument uses a parser that may consume several tokens (anything but the built-in and enum
+     * parsers): those keep the bind-then-count order.
+     */
+    private fun checkArity(positionals: List<CommandArgument>, tokens: List<String>, strict: Boolean) {
+        val singleToken = positionals.all { arg ->
+            arg.greedy || parsers.parserFor(arg.type).let { it is LambdaArgumentParser<*, *> || it is EnumArgumentParser<*> }
+        }
+        if (!singleToken) return
+        positionals.drop(tokens.size).firstOrNull { !it.optional }?.let { throw MissingArgumentException(it.name) }
+        if (positionals.none { it.greedy }) rejectLeftover(strict, ArgumentQueue(tokens.drop(positionals.size)))
+    }
+
     private suspend fun parseArguments(
         node: CommandNode<S>,
         sender: S,
@@ -202,6 +220,7 @@ public class CommandExecutor<S>(
     ): Map<String, Any?> {
         val arguments = node.arguments
         if (arguments.none { it.named || it.flag }) {
+            checkArity(arguments, queue.remaining(), node.strict)
             val result = LinkedHashMap<String, Any?>()
             for (arg in arguments) {
                 result[arg.name] = bindArgument(arg, sender, queue)
@@ -220,11 +239,14 @@ public class CommandExecutor<S>(
     ): Map<String, Any?> {
         val options = arguments.filter { it.named || it.flag }
         val positionalTokens = mutableListOf<String>()
-        val optionValues = parseOptions(options, sender, queue, strict = false, positionalSink = positionalTokens)
+        val positionals = arguments.filter { it.positional }
+        val optionValues = parseOptions(options, sender, queue, strict = false, positionalSink = positionalTokens) {
+            checkArity(positionals, positionalTokens, strict)
+        }
 
         val result = LinkedHashMap<String, Any?>()
         val positionalQueue = ArgumentQueue(positionalTokens)
-        for (arg in arguments.filter { it.positional }) {
+        for (arg in positionals) {
             result[arg.name] = bindArgument(arg, sender, positionalQueue)
         }
         rejectLeftover(strict, positionalQueue)
@@ -235,6 +257,7 @@ public class CommandExecutor<S>(
     /**
      * Consumes `--name value`, `-x value` and `--flag` tokens for [options]. Tokens that match no
      * option are appended to [positionalSink] when [strict] is false, or rejected when true.
+     * [beforeBinding] runs once all tokens are sorted, before any option value is converted.
      */
     private suspend fun parseOptions(
         options: List<CommandArgument>,
@@ -242,6 +265,7 @@ public class CommandExecutor<S>(
         queue: ArgumentQueue,
         strict: Boolean,
         positionalSink: MutableList<String> = mutableListOf(),
+        beforeBinding: () -> Unit = {},
     ): Map<String, Any?> {
         val byLong = options.associateBy { it.name.lowercase() }
         val byShort = options.mapNotNull { arg -> arg.shorthand?.let { it to arg } }.toMap()
@@ -260,6 +284,7 @@ public class CommandExecutor<S>(
             }
         }
 
+        beforeBinding()
         val result = LinkedHashMap<String, Any?>()
         for (arg in options.filter { it.named }) {
             result[arg.name] = bindNamed(arg, sender, namedValues[arg.name])

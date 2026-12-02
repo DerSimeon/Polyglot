@@ -40,12 +40,23 @@ public object BuiltInParsers {
         registry.register(String::class, LambdaArgumentParser("String") { it })
         registry.register(Boolean::class, LambdaArgumentParser("Boolean", ::parseBoolean))
         registry.register(Char::class, LambdaArgumentParser("Char") { requireSingleChar(it) })
-        registry.register(Byte::class, LambdaArgumentParser("Byte", String::toByte))
-        registry.register(Short::class, LambdaArgumentParser("Short", String::toShort))
-        registry.register(Int::class, LambdaArgumentParser("Int", String::toInt))
-        registry.register(Long::class, LambdaArgumentParser("Long", String::toLong))
-        registry.register(Float::class, LambdaArgumentParser("Float", String::toFloat))
-        registry.register(Double::class, LambdaArgumentParser("Double", String::toDouble))
+        registry.register(Byte::class, LambdaArgumentParser("Byte", wholeNumber(String::toByteOrNull)))
+        registry.register(Short::class, LambdaArgumentParser("Short", wholeNumber(String::toShortOrNull)))
+        registry.register(Int::class, LambdaArgumentParser("Int", wholeNumber(String::toIntOrNull)))
+        registry.register(Long::class, LambdaArgumentParser("Long", wholeNumber(String::toLongOrNull)))
+        registry.register(Float::class, LambdaArgumentParser("Float", number(String::toFloatOrNull)))
+        registry.register(Double::class, LambdaArgumentParser("Double", number(String::toDoubleOrNull)))
+    }
+
+    // Library reasons instead of the JVM's NumberFormatException text ("For input string: ...").
+    private fun <T> wholeNumber(convert: (String) -> T?): (String) -> T = { token ->
+        convert(token) ?: throw IllegalArgumentException(
+            if (token.toBigIntegerOrNull() != null) "number out of range" else "not a whole number",
+        )
+    }
+
+    private fun <T> number(convert: (String) -> T?): (String) -> T = { token ->
+        convert(token) ?: throw IllegalArgumentException("not a number")
     }
 
     private fun parseBoolean(token: String): Boolean = when (token.lowercase()) {
