@@ -70,7 +70,7 @@ public object BrigadierSuggestions {
     ): SuggestionProvider<Src> = SuggestionProvider { ctx, builder ->
         val text = builder.remaining
         val partial = if (text.isEmpty() || text.last().isWhitespace()) "" else text.substringAfterLast(' ')
-        val tokens = CommandLineTokenizer.tokenize(text) + if (partial.isEmpty()) listOf("") else emptyList()
+        val tokens = CommandLineTokenizer.tokenizeForCompletion(text)
         val offset = builder.createOffset(builder.start + text.length - partial.length)
         offer(offset, partial, complete(ctx.source, tokens))
     }

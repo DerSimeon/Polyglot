@@ -77,6 +77,10 @@ register custom `ArgumentValidator`s via the DSL.
 - **Strict leftover check**: input left after the last argument (`/cmd set 5 extra words`) fails
   with `TooManyArgumentsException` (an `ArgumentParseException`, `leftover` holds the tokens) unless
   the last argument is `@Greedy`. Opt out per command with `@Command(strict = false)` / `strict(false)`.
+- **Quoted arguments** (since 1.4.1, on every platform): `"Red Team"` is one argument, so
+  `team create "Red Team" Alex Bob` gives `name = Red Team` and a `@Greedy` tail `Alex Bob`. `""` is an
+  empty argument; an unclosed quote is read word by word. Paper, JDA prefix commands, Brigadier and
+  the CLI all tokenize the same way.
 - **Words are counted before they are converted** (since 1.4): for `(ticks: Int, minutes: Int)`,
   `set-override 12:00` fails with `MissingArgumentException` for `minutes`, and `1 2 3` with
   `TooManyArgumentsException`, before `12:00` or `1` is parsed. Options and flags are sorted out
