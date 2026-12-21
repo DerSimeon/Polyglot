@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import lol.simeon.polyglot.CommandManager
+import lol.simeon.polyglot.argument.CommandLineTokenizer
 import lol.simeon.polyglot.exception.PolyglotException
 import lol.simeon.polyglot.model.CommandNode
 import lol.simeon.polyglot.model.CommandUsage
@@ -127,12 +128,15 @@ public open class PaperCommandManager(
         }
     }
 
-    /** Executes a command on the calling (server) thread, reporting errors to the sender. */
+    /**
+     * Executes a command on the calling (server) thread, reporting errors to the sender. Paper splits
+     * [args] at spaces; they are re-joined and tokenized so `"quoted words"` stay one argument.
+     */
     public fun executeCommand(source: CommandSourceStack, name: String, args: Array<out String>) {
         val sender = PaperSender(source)
         runBlocking {
             try {
-                dispatch(sender, listOf(name) + args.toList())
+                dispatch(sender, listOf(name) + CommandLineTokenizer.tokenize(args.joinToString(" ")))
             } catch (error: PolyglotException) {
                 sender.bukkitSender.sendMessage(formatError(sender, error))
             }
@@ -147,7 +151,7 @@ public open class PaperCommandManager(
     ): Collection<String> {
         val sender = PaperSender(source)
         return runBlocking {
-            complete(sender, listOf(name) + args.toList()).map { it.value }
+            complete(sender, listOf(name) + CommandLineTokenizer.tokenizeForCompletion(args.joinToString(" "))).map { it.value }
         }
     }
 }

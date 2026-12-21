@@ -49,6 +49,7 @@ class SlashAndParsingTest {
         assertEquals(listOf("ban", "spammer"), MessageCommandParser.parse("!!ban spammer", listOf("!", "!!")))
         assertNull(MessageCommandParser.parse("hello", listOf("!")))
         assertNull(MessageCommandParser.parse("!", listOf("!")))
+        assertEquals(listOf("team", "Red Team", "a"), MessageCommandParser.parse("!team \"Red Team\" a", listOf("!")))
     }
 
     @Test

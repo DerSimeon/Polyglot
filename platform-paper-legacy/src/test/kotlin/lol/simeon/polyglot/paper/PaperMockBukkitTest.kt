@@ -36,6 +36,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import lol.simeon.polyglot.annotation.Command
+import lol.simeon.polyglot.annotation.Greedy
 import lol.simeon.polyglot.annotation.Permission
 import lol.simeon.polyglot.dsl.command
 import lol.simeon.polyglot.paper.legacy.LegacyPaperPlatform
@@ -92,6 +93,19 @@ private class GiveCommand {
     }
 }
 
+@Command(name = "team")
+private class TeamCommand {
+    @Command(name = "create")
+    fun create(sender: PaperSender, name: String, @Greedy players: String) {
+        Recorder.calls += "create:[$name][$players]"
+    }
+
+    @Command(name = "join")
+    fun join(sender: PaperSender, name: String, target: Player) {
+        Recorder.calls += "join:[$name][${target.name}]"
+    }
+}
+
 @Command(name = "rpzeit", description = "Server time", aliases = ["rptime"], usage = "rpzeit set-override <ticks> <minutes>")
 private class TimeCommand {
     @Command(name = "set-override")
@@ -109,6 +123,7 @@ class PaperMockBukkitTest {
         plugin = MockBukkit.createMockPlugin()
         manager = PaperCommandManager(plugin)
         manager.register(GiveCommand())
+        manager.register(TeamCommand())
         Recorder.calls.clear()
     }
 
@@ -157,6 +172,49 @@ class PaperMockBukkitTest {
 
         val suggestions = manager.suggestCommand(sourceOf(server.consoleSender), "give", arrayOf("who", "Al"))
         assertTrue("Alex" in suggestions)
+    }
+
+    // Paper hands BasicCommand the line already split at spaces; these mirror that split.
+    private fun run(line: String) = manager.executeCommand(sourceOf(server.consoleSender), "team", line.split(" ").toTypedArray())
+
+    private fun suggest(line: String) =
+        manager.suggestCommand(sourceOf(server.consoleSender), "team", line.split(" ").toTypedArray())
+
+    @Test
+    fun `a quoted argument keeps its spaces and the greedy tail gets the rest`() {
+        run("create \"Bruh Was calling...\" Jenx3_ JaHollTV")
+        assertEquals(listOf("create:[Bruh Was calling...][Jenx3_ JaHollTV]"), Recorder.calls)
+    }
+
+    @Test
+    fun `unquoted input is unchanged`() {
+        run("create red a b")
+        assertEquals(listOf("create:[red][a b]"), Recorder.calls)
+    }
+
+    @Test
+    fun `empty quotes give an empty string argument`() {
+        run("create \"\" a b")
+        assertEquals(listOf("create:[][a b]"), Recorder.calls)
+    }
+
+    @Test
+    fun `an unbalanced quote is read word by word like the CLI`() {
+        run("create \"zz probe x")
+        assertEquals(listOf("create:[\"zz][probe x]"), Recorder.calls)
+    }
+
+    @Test
+    fun `completion after a quoted argument and a trailing space`() {
+        server.addPlayer("Alex")
+        assertTrue("Alex" in suggest("join \"Red Team\" "))
+        assertTrue("Alex" in suggest("join \"Red Team\" Al"))
+    }
+
+    @Test
+    fun `completion inside an open quote does not fail`() {
+        server.addPlayer("Alex")
+        assertFalse("Alex" in suggest("join \"Red Te"))
     }
 
     @Test

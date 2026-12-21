@@ -39,4 +39,11 @@ public object CommandLineTokenizer {
             val quoted = match.groupValues[1]
             quoted.ifEmpty { match.groupValues[2] }
         }.toList()
+
+    /**
+     * Tokenizes a line that is still being typed: a line that is empty or ends in whitespace gets a
+     * trailing empty token, so completion targets the next argument rather than the last word.
+     */
+    public fun tokenizeForCompletion(line: String): List<String> =
+        tokenize(line) + if (line.isEmpty() || line.last().isWhitespace()) listOf("") else emptyList()
 }
